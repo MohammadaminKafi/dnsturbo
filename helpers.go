@@ -3,8 +3,8 @@ package main
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"net"
-	"syscall"
 	"time"
 )
 
@@ -57,23 +57,16 @@ func cloneUDPAddr(a *net.UDPAddr) *net.UDPAddr {
 	return &b
 }
 
+// udpSocketBufferBytes is the kernel send/receive buffer size requested for
+// the tunnel UDP socket. The OS may clamp it (e.g. net.core.rmem_max).
+const udpSocketBufferBytes = 16 * 1024 * 1024
+
+// setUDPBuffers enlarges the socket buffers using the portable net.UDPConn
+// API so the binary builds on every platform Go supports (the previous raw
+// syscall.SetsockoptInt(int(fd), ...) call did not compile on Windows, where
+// socket handles are syscall.Handle rather than int).
 func setUDPBuffers(c *net.UDPConn) error {
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return err
-	}
-	var serr error
-	err = raw.Control(func(fd uintptr) {
-		size := 16 * 1024 * 1024
-		if e := syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, size); e != nil {
-			serr = e
-		}
-		if e := syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF, size); e != nil {
-			serr = e
-		}
-	})
-	if err != nil {
-		return err
-	}
-	return serr
+	rerr := c.SetReadBuffer(udpSocketBufferBytes)
+	werr := c.SetWriteBuffer(udpSocketBufferBytes)
+	return errors.Join(rerr, werr)
 }
