@@ -648,14 +648,12 @@ func (t *Tunnel) handleUDP(p []byte, addr *net.UDPAddr) {
 		return
 	}
 
+	// The session ID is cleartext on the wire, so nothing below may allocate
+	// server state or touch the session's return address until the packet has
+	// been authenticated. On the server s stays nil for an unknown ID.
 	var s *Session
 	if t.isServer {
 		s = t.sessions.get(sid)
-		if s == nil {
-			ns := newSession(sid, t.bootstrapAEAD)
-			s, _ = t.sessions.loadOrStore(ns)
-		}
-		s.setPeer(addr)
 	} else {
 		s = t.getClientSession()
 		if s == nil || sid != s.id {
@@ -676,15 +674,19 @@ func (t *Tunnel) handleUDP(p []byte, addr *net.UDPAddr) {
 
 	// Try the session AEAD first if we already have one; fall back to the
 	// bootstrap AEAD so that delayed/duplicate HELLOs still decrypt.
+	bootstrapAEAD := t.bootstrapAEAD
 	var inner []byte
 	usedBootstrap := false
-	if s.aead != nil {
-		inner, err = decryptWith(s.aead, dir, s.id, seq, ct)
+	if s != nil && s.aead != nil {
+		inner, err = decryptWith(s.aead, dir, sid, seq, ct)
 	} else {
 		err = errors.New("no session aead")
 	}
 	if err != nil {
-		inner, err = decryptWith(s.bootstrapAEAD, dir, s.id, seq, ct)
+		if s != nil {
+			bootstrapAEAD = s.bootstrapAEAD
+		}
+		inner, err = decryptWith(bootstrapAEAD, dir, sid, seq, ct)
 		if err == nil {
 			usedBootstrap = true
 		}
@@ -696,11 +698,28 @@ func (t *Tunnel) handleUDP(p []byte, addr *net.UDPAddr) {
 
 	// Phase 1 (L): replay window only protects post-handshake (session-key)
 	// traffic. Bootstrap-keyed HELLOs are intentionally idempotent so the
-	// peer can re-send them when an ACK is lost.
+	// peer can re-send them when an ACK is lost. A packet for an unknown
+	// session can only have authenticated under the bootstrap key.
 	if !usedBootstrap {
 		if !s.replay.CheckAndMark(seq) {
 			t.metrics.ReplayDrop.Add(1)
 			return
+		}
+	}
+
+	if t.isServer {
+		if s == nil {
+			// First packet for this ID that proved knowledge of the PSK.
+			ns := newSession(sid, t.bootstrapAEAD)
+			s, _ = t.sessions.loadOrStore(ns)
+		}
+		// Only a fresh session-key packet (authenticated and inside the
+		// replay window) may migrate the return path, which keeps NAT
+		// rebinding working. Bootstrap packets are replayable by design, so
+		// they may set the peer of a new session but never move an existing
+		// one.
+		if !usedBootstrap || s.getPeer() == nil {
+			s.setPeer(addr)
 		}
 	}
 
