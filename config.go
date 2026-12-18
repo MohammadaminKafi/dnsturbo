@@ -186,5 +186,5 @@ type Metrics struct {
 	// Phase 7
 	BootstrapReplayDrop, FastSuspectReconnect       atomic.Uint64
 	RrSweepEvicted                                  atomic.Uint64
-	PacingWaits                                     atomic.Uint64
+	PacingWaits, StreamDrainTimeout                 atomic.Uint64
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"math"
 	"net"
 	"strconv"
@@ -259,9 +260,58 @@ func (t *Tunnel) tcpReadLoop(s *Session, st *Stream) {
 			if ne, ok := err.(net.Error); ok && ne.Timeout() {
 				continue
 			}
+			if errors.Is(err, io.EOF) {
+				// Orderly shutdown by the local peer. closeStream discards
+				// unacknowledged DATA and stops retransmitting it, and the
+				// remote tears the stream down on STREAM_CLOSE, so any tail
+				// chunk still in flight would be silently lost. Let the
+				// retransmission machinery finish delivering it first.
+				if !t.waitInflightDrained(s, st, t.streamDrainTimeout()) {
+					t.metrics.StreamDrainTimeout.Add(1)
+				}
+			}
 			t.closeStream(s, st.id, true)
 			return
 		}
+	}
+}
+
+// streamDrainTimeout bounds how long a gracefully closing stream waits for
+// its unacknowledged DATA. Retransmission never gives up on its own, so the
+// bound reuses the stream idle timeout: a stream making no progress for that
+// long is torn down by the idle sweep anyway.
+func (t *Tunnel) streamDrainTimeout() time.Duration {
+	if t.cfg.StreamIdleTimeout > 0 {
+		return t.cfg.StreamIdleTimeout
+	}
+	return 30 * time.Second
+}
+
+// waitInflightDrained blocks until every DATA chunk sent on st has been
+// acknowledged, and reports whether that happened. It returns false early if
+// the stream or session is closed by other means, on shutdown, or once
+// timeout elapses. ACK processing wakes the waiter via signalInflight; a
+// periodic AfterFunc bounds the latency of a missed wakeup.
+func (t *Tunnel) waitInflightDrained(s *Session, st *Stream, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		st.mu.Lock()
+		pending := len(st.inflight)
+		st.mu.Unlock()
+		if pending == 0 {
+			return true
+		}
+		if st.isClosed() || t.ctx.Err() != nil || s.state.Load() == stateExpired {
+			return false
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		timer := time.AfterFunc(50*time.Millisecond, s.signalInflight)
+		s.inflightMu.Lock()
+		s.inflightCond.Wait()
+		s.inflightMu.Unlock()
+		timer.Stop()
 	}
 }
 

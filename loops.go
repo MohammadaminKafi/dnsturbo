@@ -352,7 +352,7 @@ func (t *Tunnel) metricsLoop() {
 			rrSize := len(t.rrList)
 			t.rrMu.Unlock()
 
-			fmt.Printf("[%s v6] sessions=%d streams=%d open=%d/%d/%d/%d inflight=%d/%dMB streamInMB=%.1f recvBuf=%d retxHeap=%d/%d ctrlq=%d dataq=%d rr=%d udpwork=%d qMB=%.1f cwnd=%.1f goroutines=%d heapMB=%.1f tx=%d rx=%d txMiBps=%.2f rxMiBps=%.2f txpps=%.0f rxpps=%.0f retx=%d/%.1f fastRetx=%d rtt=%.0f/%.0fms hsOK=%d hsFail=%d helloRx=%d helloAckRx=%d replayDrop=%d nonceWrap=%d sessSusp=%d sessExp=%d streamIdle=%d udpRecover=%d clientReconnect=%d delayedAcks=%d rttUpdates=%d openOK=%d openFail=%d connOK=%d connFail=%d qdrop=%d/%.1f bdrop=%d/%.1f udpDrop=%d streamOverflow=%d streamQFull=%d parseDrop=%d decryptDrop=%d closed=%d\n",
+			fmt.Printf("[%s v6] sessions=%d streams=%d open=%d/%d/%d/%d inflight=%d/%dMB streamInMB=%.1f recvBuf=%d retxHeap=%d/%d ctrlq=%d dataq=%d rr=%d udpwork=%d qMB=%.1f cwnd=%.1f goroutines=%d heapMB=%.1f tx=%d rx=%d txMiBps=%.2f rxMiBps=%.2f txpps=%.0f rxpps=%.0f retx=%d/%.1f fastRetx=%d rtt=%.0f/%.0fms hsOK=%d hsFail=%d helloRx=%d helloAckRx=%d replayDrop=%d nonceWrap=%d sessSusp=%d sessExp=%d streamIdle=%d drainTimeout=%d udpRecover=%d clientReconnect=%d delayedAcks=%d rttUpdates=%d openOK=%d openFail=%d connOK=%d connFail=%d qdrop=%d/%.1f bdrop=%d/%.1f udpDrop=%d streamOverflow=%d streamQFull=%d parseDrop=%d decryptDrop=%d closed=%d\n",
 				role, sessions, streams,
 				opening, open, closing, closedState,
 				inflightP, inflightB/1024/1024, float64(streamInBytes)/1024/1024,
@@ -368,7 +368,8 @@ func (t *Tunnel) metricsLoop() {
 				t.metrics.HelloRx.Load(), t.metrics.HelloAckRx.Load(),
 				t.metrics.ReplayDrop.Load(), t.metrics.NonceWrap.Load(),
 				t.metrics.SessionSuspect.Load(), t.metrics.SessionExpired.Load(),
-				t.metrics.StreamIdleClosed.Load(), t.metrics.UDPRecover.Load(),
+				t.metrics.StreamIdleClosed.Load(), t.metrics.StreamDrainTimeout.Load(),
+				t.metrics.UDPRecover.Load(),
 				t.metrics.ClientReconnect.Load(),
 				t.metrics.DelayedAcks.Load(), t.metrics.RTTUpdates.Load(),
 				t.metrics.OpenOK.Load(), t.metrics.OpenFail.Load(),
